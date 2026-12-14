@@ -1,1 +1,69 @@
-# chrome_extension
+# SlideVoice — AI Page & Slide Narrator (Chrome Extension)
+
+A Manifest V3 Chrome extension built from scratch to read **text and relevant image content** from Google Slides presentations and general webpages aloud in your selected voice — including support for **"Train My Voice"** custom voice cloning.
+
+## Features
+
+- **Persistent Side Panel with Voice Selection on Trigger:**
+  - Opens Chrome's Side Panel when clicked, detects whether the active tab is a **Google Slides** deck or a **Webpage**, and prompts you to select your preferred voice (with a **Test Voice** preview button).
+- **Google Slides Slide-by-Slide Narration:**
+  - Captures the active slide stage cleanly and extracts SVG/DOM text + optional speaker notes.
+  - Uses Vision AI to explain charts, diagrams, and visuals while skipping Google Slides toolbars and decorative icons.
+  - Supports **Auto-advance slides**, **Prev / Next Slide**, **Pause / Resume**, **Change Voice**, and per-session caching.
+- **General Webpage Reader:**
+  - Extracts main article sections and meaningful images, scrolling sections into view when visual description is enabled.
+- **Multi-Mode Architecture (POC → Public Production):**
+  - **OpenAI AI (POC Mode):** Works immediately with your Paid OpenAI API key (`gpt-4o-mini` Vision + `gpt-audio-mini` / `gpt-4o-audio-preview` MP3 audio).
+  - **Hostinger Backend (Public Production Mode):** Connects to a FastAPI + Supabase backend (`/api/voices`, `/api/narrate/script`, `/api/tts/speak`, `/api/voices/clone`).
+  - **My Trained Voice (`enroll/enroll.html`):** Dedicated full-tab voice enrollment page with microphone recording (auto-encoded to 24kHz mono WAV), audio upload, speaker consent confirmation, and IndexedDB + backend/cloning-server sync.
+  - **Browser Built-in (`chrome.tts`):** Zero-cost offline fallback.
+
+---
+
+## Project Structure
+
+```text
+├── manifest.json               # Manifest V3 config (CWS-friendly permissions)
+├── icons/                      # Extension icons (16, 48, 128 px)
+├── background/
+│   └── service-worker.js       # Side Panel open behavior, tab capture, script injection, enroll tab
+├── content/
+│   └── page-bridge.js          # Google Slides & Webpage DOM/SVG extractor + slide navigation
+├── lib/
+│   ├── storage.js              # chrome.storage.local settings & privacy consent state
+│   ├── voice-db.js             # IndexedDB store for local trained voice samples
+│   ├── audio-utils.js          # Cropping, sentence chunking, 24kHz WAV encoder, SHA-256 hashing
+│   ├── prompts.js              # Slide & Webpage Vision narration prompts
+│   └── api-client.js           # Unified client (OpenAI Direct, FastAPI Backend, Cloning URL, chrome.tts)
+├── sidepanel/
+│   ├── sidepanel.html          # Side Panel markup (Voice Picker, Player, Settings)
+│   ├── sidepanel.css           # Side Panel styles
+│   └── sidepanel.js            # Playback loop, chunk prefetching, controls
+└── enroll/
+    ├── enroll.html             # Full-tab "Train My Voice" recording & upload UI
+    ├── enroll.css              # Enrollment styles
+    └── enroll.js               # MediaRecorder -> 24kHz WAV, consent, voice management
+```
+
+---
+
+## How to Load & Test Locally in Chrome
+
+1. Open Chrome and navigate to `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and select `d:\Projects\chrome-extension`.
+4. Open a **Google Slides** presentation (or any webpage) and click the **SlideVoice** toolbar icon.
+5. Click **⚙ Settings** to enter your **OpenAI API key** for immediate POC testing (or select **Browser Built-in** for zero-key offline testing).
+6. Click **+ Train My Voice** to test recording/uploading a voice sample and saving a custom profile.
+
+---
+
+## Backend API Contract (For Hostinger FastAPI + Supabase)
+
+When connecting **Hostinger Backend** mode (`Backend API URL`), the extension expects:
+
+- `GET /api/voices` → `{ "voices": [{ "id": "...", "name": "...", "desc": "...", "isCloned": false }] }`
+- `POST /api/narrate/script` → `{ "script": "..." }`
+- `POST /api/tts/speak` → Audio binary (`audio/mpeg` / `audio/wav`) or `{ "audioBase64": "...", "mimeType": "audio/mpeg" }`
+- `POST /api/voices/clone` (`multipart/form-data`: `name`, `consentConfirmed`, `consentText`, `audio`) → `{ "voiceId": "...", "provider": "..." }`
+- `DELETE /api/voices/{voiceId}` → `{ "ok": true }`

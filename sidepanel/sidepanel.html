@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SlideVoice — AI Page &amp; Slide Narrator</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">🔊</div>
+        <div>
+          <h1>SlideVoice</h1>
+          <p class="subtitle">Text, Image &amp; Voice Narrator</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="refreshTabBtn" class="icon-btn" type="button" title="Re-detect active tab" aria-label="Re-detect active tab">↻</button>
+        <button id="openSettingsBtn" class="icon-btn" type="button" title="Settings" aria-label="Settings">⚙</button>
+      </div>
+    </header>
+
+    <!-- Active Tab Context Banner -->
+    <section class="context-banner" id="contextBanner">
+      <div class="context-top">
+        <span class="mode-pill" id="modePill">Detecting page…</span>
+        <span class="slide-counter" id="slideCounter"></span>
+      </div>
+      <div class="page-title" id="pageTitle">Checking active tab…</div>
+    </section>
+
+    <!-- Optional Site Permission Banner -->
+    <section class="notice-banner notice-info hidden" id="permissionNotice">
+      <div>
+        <strong>Site access needed for this page</strong>
+        <p id="permissionNoticeText">Allow SlideVoice to read text and capture visible images on this site.</p>
+      </div>
+      <button id="grantPermissionBtn" class="btn-link" type="button">Allow This Site</button>
+    </section>
+
+    <!-- First-Run Privacy Disclosure Banner -->
+    <section class="notice-banner notice-info hidden" id="privacyBanner">
+      <div>
+        <strong>Privacy &amp; Capture Notice</strong>
+        <p>When you click Start Reading, SlideVoice reads page text and captures a temporary screenshot of the visible slide/section to generate narration.</p>
+      </div>
+      <button id="acceptPrivacyBtn" class="btn-link" type="button">I Agree</button>
+    </section>
+
+    <!-- Setup Hint Banner (when OpenAI / Backend / Cloning config is missing) -->
+    <section class="notice-banner hidden" id="configNotice">
+      <div>
+        <strong id="configNoticeTitle">Setup required</strong>
+        <p id="configNoticeText"></p>
+      </div>
+      <button id="quickSettingsBtn" class="btn-link" type="button">Open Settings</button>
+    </section>
+
+    <!-- Error Alert -->
+    <section class="error-banner hidden" id="errorBanner" role="alert">
+      <span id="errorText"></span>
+      <button id="dismissErrorBtn" class="icon-close" type="button" aria-label="Dismiss error">✕</button>
+    </section>
+
+    <!-- VIEW 1: Voice Selection Prompt -->
+    <main id="voicePromptView" class="panel-view">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Choose Narrator Voice</h2>
+            <p class="hint" id="voicePromptHint">Select your preferred voice before reading begins.</p>
+          </div>
+          <button id="trainVoiceBtn" class="btn-chip btn-accent" type="button">+ Train My Voice</button>
+        </div>
+
+        <div class="field-group">
+          <label for="providerSelect">Voice &amp; AI Mode</label>
+          <select id="providerSelect" class="select-input">
+            <option value="openai">OpenAI AI (Vision + Natural Voices — POC)</option>
+            <option value="backend">Hostinger Backend (Public API + Supabase)</option>
+            <option value="cloned">My Trained Voice (Voice Cloning)</option>
+            <option value="browser">Browser Built-in (Free Offline Voices)</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <div class="label-row">
+            <label id="voiceSelectLabel">Narrator Voice</label>
+            <button id="previewVoiceBtn" class="btn-chip" type="button">🔊 Test Voice</button>
+          </div>
+          <div id="voiceGrid" class="voice-grid" role="radiogroup" aria-labelledby="voiceSelectLabel"></div>
+          <select id="browserVoiceSelect" class="select-input hidden" aria-label="Select Voice"></select>
+          <p class="empty-voices hidden" id="emptyVoicesHint"></p>
+        </div>
+
+        <div class="options-list">
+          <label class="toggle-row">
+            <input type="checkbox" id="includeImagesToggle" checked />
+            <span>Describe relevant images, charts &amp; diagrams</span>
+          </label>
+          <label class="toggle-row" id="speakerNotesRow">
+            <input type="checkbox" id="includeNotesToggle" />
+            <span>Include Google Slides speaker notes</span>
+          </label>
+          <label class="toggle-row" id="autoAdvanceRow">
+            <input type="checkbox" id="autoAdvanceToggle" checked />
+            <span>Auto-advance to next slide</span>
+          </label>
+        </div>
+
+        <div class="inline-row">
+          <label for="speedSelect">Reading Speed</label>
+          <select id="speedSelect" class="select-input compact">
+            <option value="0.85">0.85x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.15">1.15x</option>
+            <option value="1.3">1.3x</option>
+            <option value="1.5">1.5x</option>
+          </select>
+        </div>
+
+        <button id="startReadingBtn" class="btn-primary" type="button">▶ Start Reading</button>
+      </section>
+    </main>
+
+    <!-- VIEW 2: Active Reader & Slide Player -->
+    <main id="playerView" class="panel-view hidden">
+      <section class="card">
+        <div class="player-status-row">
+          <span class="status-badge" id="playerStatusBadge">Preparing…</span>
+          <button id="changeVoiceBtn" class="btn-link" type="button">Change Voice</button>
+        </div>
+
+        <div class="now-reading">
+          <div class="now-reading-title" id="playerProgressTitle">Slide 1</div>
+          <div class="now-reading-meta" id="playerVoiceMeta">Voice: Coral</div>
+        </div>
+
+        <div class="controls-grid">
+          <button id="prevBtn" class="btn-secondary" type="button">⏮ Prev</button>
+          <button id="pauseResumeBtn" class="btn-primary" type="button">⏸ Pause</button>
+          <button id="nextBtn" class="btn-secondary" type="button">Next ⏭</button>
+        </div>
+
+        <button id="stopBtn" class="btn-danger-outline" type="button">⏹ Stop Reading</button>
+      </section>
+
+      <section class="card script-card">
+        <div class="script-header">
+          <h3>Spoken Narration</h3>
+          <span class="chunk-badge" id="chunkIndicator"></span>
+        </div>
+        <div class="script-box" id="scriptOutput">Waiting to analyze current slide or section…</div>
+      </section>
+    </main>
+
+    <!-- VIEW 3: Settings -->
+    <main id="settingsView" class="panel-view hidden">
+      <section class="card">
+        <div class="card-header">
+          <h2>Settings &amp; Connections</h2>
+          <button id="closeSettingsBtn" class="btn-link" type="button">← Back</button>
+        </div>
+
+        <div class="settings-section">
+          <h3>OpenAI Direct (POC Mode)</h3>
+          <div class="field-group">
+            <label for="openaiKeyInput">OpenAI API Key</label>
+            <input id="openaiKeyInput" type="password" class="text-input" placeholder="sk-..." autocomplete="off" />
+            <p class="field-help">Used only during local POC testing. In public production, put keys on your Hostinger backend.</p>
+          </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label for="openaiVisionModelInput">Vision Model</label>
+              <select id="openaiVisionModelInput" class="select-input">
+                <option value="gpt-4o-mini">gpt-4o-mini</option>
+                <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="openaiAudioModelInput">Audio Model</label>
+              <select id="openaiAudioModelInput" class="select-input">
+                <option value="gpt-audio-mini">gpt-audio-mini</option>
+                <option value="gpt-4o-audio-preview">gpt-4o-audio-preview</option>
+                <option value="gpt-4o-mini-tts">gpt-4o-mini-tts (until Jan 2027)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Hostinger Backend (Public Production)</h3>
+          <div class="field-group">
+            <label for="backendUrlInput">Backend API URL</label>
+            <input id="backendUrlInput" type="url" class="text-input" placeholder="http://localhost:8787 or https://api.yourdomain.com" />
+          </div>
+          <div class="field-group">
+            <label for="backendTokenInput">Supabase / Auth Token (optional in POC)</label>
+            <input id="backendTokenInput" type="password" class="text-input" placeholder="Bearer JWT token" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Voice Cloning POC Endpoint (Optional)</h3>
+          <div class="field-group">
+            <label for="cloningUrlInput">Colab / Local Cloning Server URL</label>
+            <input id="cloningUrlInput" type="url" class="text-input" placeholder="https://your-colab-tunnel.trycloudflare.com" />
+            <p class="field-help">Optional free GPU cloning server (e.g., Colab Qwen3-TTS / F5-TTS). Leave blank if using Hostinger Backend cloning.</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="narrationStyleInput">Narration Tone / Style</label>
+          <input id="narrationStyleInput" type="text" class="text-input" placeholder="Clear, natural, engaging presenter tone" />
+        </div>
+
+        <button id="saveSettingsBtn" class="btn-primary" type="button">Save Settings</button>
+        <p class="save-msg hidden" id="settingsSavedMsg">Settings saved.</p>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
