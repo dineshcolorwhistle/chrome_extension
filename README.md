@@ -20,9 +20,29 @@ A Manifest V3 Chrome extension built from scratch to read **text and relevant im
 
 ---
 
+## AI Models & Actions Used
+
+### 1. OpenAI Direct (POC Mode)
+
+Uses the two models configured under **⚙ Settings → OpenAI Direct (POC Mode)** (defined in `lib/storage.js` and `lib/api-client.js`):
+
+| Step / Action | Function | Default Model | Other Options in Settings | Endpoint & Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| **Read Slide/Page Text + Images → Script** | `generateNarrationScript` | **`gpt-4o-mini`** | `gpt-4.1-mini` | Calls `POST https://api.openai.com/v1/chat/completions` with the cropped slide/section screenshot + extracted DOM/SVG text (+ speaker notes if enabled) and generates a clean spoken narration script while skipping toolbars/decorative icons. |
+| **Convert Script → Spoken MP3 Audio** | `synthesizeWithOpenAI` | **`gpt-audio-mini`** | `gpt-4o-audio-preview`, `gpt-4o-mini-tts` | Calls `POST https://api.openai.com/v1/chat/completions` (`modalities: ["text", "audio"]`, MP3 output) — or `POST https://api.openai.com/v1/audio/speech` if `gpt-4o-mini-tts` is selected (scheduled for shutdown Jan 6, 2027) — using your selected voice (`coral`, `alloy`, `ash`, `ballad`, `echo`, `sage`, `shimmer`, `verse`, `marin`, `cedar`). |
+
+### 2. Other Voice & Cloning Modes
+
+- **Browser Built-in (`chrome.tts`):** Zero-cost offline playback using OS/Chrome voices (optional OpenAI Vision script enhancement if both an OpenAI key and image descriptions are enabled).
+- **Hostinger Backend (`FastAPI + Supabase`):** Server-side orchestration (`GET /api/voices`, `POST /api/narrate/script`, `POST /api/tts/speak`, `POST /api/voices/clone`, `DELETE /api/voices/{voiceId}`), keeping API keys private on the server and supporting OpenAI, optional free CPU TTS (such as Kokoro-82M), and custom voice cloning.
+- **My Trained Voice (`enroll/enroll.html`):** Records microphone audio or accepts uploaded audio, normalizes it to 24kHz mono 16-bit PCM WAV (`convertAudioBlobToWav`), saves the profile locally in IndexedDB (`slidevoice_voices_db`), and syncs with your **Hostinger Backend** or optional **POC Cloning Server URL** (e.g., Google Colab `Qwen3-TTS` / `F5-TTS`).
+
+---
+
 ## Project Structure
 
 ```text
+d:\Projects\chrome_extension\
 ├── manifest.json               # Manifest V3 config (CWS-friendly permissions)
 ├── icons/                      # Extension icons (16, 48, 128 px)
 ├── background/
@@ -51,7 +71,7 @@ A Manifest V3 Chrome extension built from scratch to read **text and relevant im
 
 1. Open Chrome and navigate to `chrome://extensions`.
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select `d:\Projects\chrome-extension`.
+3. Click **Load unpacked** and select `d:\Projects\chrome_extension`.
 4. Open a **Google Slides** presentation (or any webpage) and click the **SlideVoice** toolbar icon.
 5. Click **⚙ Settings** to enter your **OpenAI API key** for immediate POC testing (or select **Browser Built-in** for zero-key offline testing).
 6. Click **+ Train My Voice** to test recording/uploading a voice sample and saving a custom profile.
