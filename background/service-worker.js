@@ -2,8 +2,7 @@
  * SlideVoice Background Service Worker (Manifest V3)
  * - Opens Side Panel when toolbar icon is clicked
  * - Handles on-demand content script injection & optional origin permission detection
- * - Captures visible tab screenshots for Vision narration
- * - Opens dedicated full-tab enrollment page for mic recording
+ * - Notifies Side Panel on active tab or URL changes
  */
 
 function configureSidePanel() {
@@ -28,6 +27,7 @@ function isRestrictedUrl(url = '') {
     !url ||
     url.startsWith('chrome://') ||
     url.startsWith('chrome-extension://') ||
+    url.startsWith('devtools://') ||
     url.startsWith('edge://') ||
     url.startsWith('about:') ||
     url.startsWith('view-source:') ||
@@ -57,9 +57,11 @@ async function ensureContentScript(tabId) {
     throw new Error('This browser page cannot be read by extensions. Switch to a webpage or Google Slides tab.');
   }
 
+  let legacyBridgePresent = false;
   try {
     const ping = await chrome.tabs.sendMessage(tabId, { type: 'SLIDEVOICE_PING' });
-    if (ping?.ok) return { ok: true, tab };
+    if (ping?.ok && ping?.version === 3) return { ok: true, tab };
+    if (ping?.ok) legacyBridgePresent = true;
   } catch {
     // Bridge not injected yet; inject programmatically
   }
@@ -69,7 +71,7 @@ async function ensureContentScript(tabId) {
       target: { tabId },
       files: ['content/page-bridge.js'],
     });
-    return { ok: true, tab };
+    return { ok: true, tab, legacyBridgePresent };
   } catch (err) {
     const msg = String(err?.message || err);
     if (msg.includes('Cannot access') || msg.includes('permission') || msg.includes('manifest must request')) {
@@ -107,60 +109,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           break;
         }
 
-        case 'CAPTURE_VISIBLE_TAB': {
-          const tab = message.tabId ? await chrome.tabs.get(message.tabId) : await getActiveTab();
-          if (!tab) throw new Error('No active tab available to capture.');
-          if (isRestrictedUrl(tab.url)) {
-            throw new Error('Cannot capture restricted browser pages.');
-          }
-          if (!tab.active) {
-            await chrome.tabs.update(tab.id, { active: true });
-            await new Promise((r) => setTimeout(r, 180));
-          }
-          try {
-            const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-              format: 'jpeg',
-              quality: 85,
-            });
-            sendResponse({ ok: true, dataUrl, tabId: tab.id });
-          } catch (err) {
-            const msg = String(err?.message || err);
-            if (msg.includes('permission') || msg.includes('activeTab')) {
-              sendResponse({
-                ok: false,
-                needsPermission: true,
-                originPattern: getOriginPattern(tab.url),
-                error: 'Site permission needed to capture visible slide/page image.',
-              });
-              break;
-            }
-            throw err;
-          }
-          break;
-        }
-
-        case 'OPEN_ENROLL_TAB': {
-          const enrollUrl = chrome.runtime.getURL('enroll/enroll.html');
-          const existing = await chrome.tabs.query({ url: enrollUrl });
-          if (existing?.length) {
-            const target = existing[0];
-            await chrome.tabs.update(target.id, { active: true });
-            if (target.windowId) {
-              await chrome.windows.update(target.windowId, { focused: true });
-            }
-            sendResponse({ ok: true, tabId: target.id });
-            break;
-          }
-          const created = await chrome.tabs.create({ url: enrollUrl });
-          sendResponse({ ok: true, tabId: created.id });
-          break;
-        }
-
-        case 'NOTIFY_VOICES_UPDATED': {
-          chrome.runtime.sendMessage({ type: 'VOICES_UPDATED' }).catch(() => {});
+        case 'SLIDE_SELECTION_CHANGED':
+        case 'WEBPAGE_SELECTION_CHANGED':
           sendResponse({ ok: true });
           break;
-        }
 
         default:
           sendResponse({ ok: false, error: `Unknown message type: ${message?.type}` });
@@ -181,7 +133,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (tab.active && changeInfo.status === 'complete') {
+  if (tab.active && (changeInfo.status === 'complete' || changeInfo.url)) {
     broadcastTabChange(tabId);
   }
 });

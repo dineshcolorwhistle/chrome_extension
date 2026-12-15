@@ -1,29 +1,24 @@
 {
   "manifest_version": 3,
-  "name": "SlideVoice — AI Page & Slide Narrator",
-  "version": "0.1.0",
-  "description": "Reads text and image content from Google Slides and webpages aloud using AI Vision, natural voices, or your own trained voice.",
+  "name": "SlideVoice — Slide & Page Reader",
+  "version": "0.2.0",
+  "description": "Reads the selected Google Slide or webpage verbatim sentence by sentence with simple playback and navigation controls.",
   "permissions": [
     "sidePanel",
     "activeTab",
     "scripting",
-    "storage",
     "tabs",
-    "tts",
-    "identity"
+    "tts"
   ],
   "host_permissions": [
-    "https://docs.google.com/*",
-    "https://api.openai.com/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
+    "https://docs.google.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
     "http://*/*"
   ],
   "action": {
-    "default_title": "Open SlideVoice Narrator",
+    "default_title": "Open SlideVoice Reader",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
