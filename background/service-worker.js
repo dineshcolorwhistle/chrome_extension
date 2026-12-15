@@ -60,7 +60,7 @@ async function ensureContentScript(tabId) {
   let legacyBridgePresent = false;
   try {
     const ping = await chrome.tabs.sendMessage(tabId, { type: 'SLIDEVOICE_PING' });
-    if (ping?.ok && ping?.version === 3) return { ok: true, tab };
+    if (ping?.ok && ping?.version === 4) return { ok: true, tab };
     if (ping?.ok) legacyBridgePresent = true;
   } catch {
     // Bridge not injected yet; inject programmatically
@@ -106,6 +106,38 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           if (!targetTabId) throw new Error('No active browser tab found.');
           const result = await ensureContentScript(targetTabId);
           sendResponse(result);
+          break;
+        }
+
+        case 'CAPTURE_VISIBLE_TAB': {
+          const tab = message.tabId ? await chrome.tabs.get(message.tabId) : await getActiveTab();
+          if (!tab) throw new Error('No active tab available to capture.');
+          if (isRestrictedUrl(tab.url)) {
+            throw new Error('Cannot capture restricted browser pages.');
+          }
+          if (!tab.active) {
+            await chrome.tabs.update(tab.id, { active: true });
+            await new Promise((r) => setTimeout(r, 180));
+          }
+          try {
+            const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+              format: 'jpeg',
+              quality: 85,
+            });
+            sendResponse({ ok: true, dataUrl, tabId: tab.id });
+          } catch (err) {
+            const msg = String(err?.message || err);
+            if (msg.includes('permission') || msg.includes('activeTab')) {
+              sendResponse({
+                ok: false,
+                needsPermission: true,
+                originPattern: getOriginPattern(tab.url),
+                error: 'Site permission needed to capture visible slide image.',
+              });
+              break;
+            }
+            throw err;
+          }
           break;
         }
 

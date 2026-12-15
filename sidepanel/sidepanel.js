@@ -1,8 +1,10 @@
 /**
  * SlideVoice Side Panel Controller
  * Orchestrates verbatim extraction of the active Google Slide or webpage,
- * sentence-by-sentence navigation, and position-preserving Play/Pause/Resume/Stop controls.
+ * optional BYOK OpenAI TTS / Canvas OCR fallback, sentence-by-sentence navigation,
+ * and position-preserving Play/Pause/Resume/Stop controls.
  */
+import { cropDataUrlToStage, extractSlideTextWithOcr } from '../lib/ocr-client.js';
 import {
   beginPlay,
   completeCurrentSentence,
@@ -16,10 +18,18 @@ import {
   stopAtCurrentPosition,
 } from '../lib/playback-state.js';
 import { splitIntoSentences } from '../lib/sentence-utils.js';
+import {
+  DEFAULT_SETTINGS,
+  getEffectiveVoiceEngine,
+  hasOpenAiKey,
+  loadSettings,
+  onSettingsChanged,
+} from '../lib/storage.js';
 import { speakSentence, stopSpeech } from '../lib/tts-client.js';
 
 const el = {
   refreshTabBtn: document.getElementById('refreshTabBtn'),
+  openSettingsBtn: document.getElementById('openSettingsBtn'),
   modePill: document.getElementById('modePill'),
   contextCounter: document.getElementById('contextCounter'),
   pageTitle: document.getElementById('pageTitle'),
@@ -45,6 +55,7 @@ const el = {
   sentenceList: document.getElementById('sentenceList'),
 };
 
+let settings = { ...DEFAULT_SETTINGS };
 let activeTab = null;
 let pageContent = null;
 let pendingOriginPattern = null;
@@ -54,6 +65,9 @@ let playbackState = createPlaybackState([]);
 let playbackToken = 0;
 let lastWordCharIndex = 0;
 
+let activeLoadId = 0;
+let ocrAbortController = null;
+
 function showError(message) {
   el.errorText.textContent = message;
   el.errorBanner.classList.remove('hidden');
@@ -62,6 +76,40 @@ function showError(message) {
 function clearError() {
   el.errorBanner.classList.add('hidden');
   el.errorText.textContent = '';
+}
+
+async function openSettingsPage() {
+  const settingsUrl = chrome.runtime.getURL('settings/settings.html');
+  try {
+    if (chrome?.tabs?.query) {
+      const existing = await chrome.tabs.query({ url: settingsUrl });
+      if (existing?.length) {
+        const target = existing[0];
+        await chrome.tabs.update(target.id, { active: true });
+        if (target.windowId) {
+          await chrome.windows?.update?.(target.windowId, { focused: true }).catch(() => {});
+        }
+        return;
+      }
+    }
+    if (chrome?.tabs?.create) {
+      await chrome.tabs.create({ url: settingsUrl });
+      return;
+    }
+    if (chrome?.runtime?.openOptionsPage) {
+      await chrome.runtime.openOptionsPage();
+    }
+  } catch (err) {
+    if (chrome?.runtime?.openOptionsPage) {
+      try {
+        await chrome.runtime.openOptionsPage();
+        return;
+      } catch {
+        // Ignore fallback failure
+      }
+    }
+    showError(err?.message || 'Could not open Settings tab.');
+  }
 }
 
 async function sendBgMessage(payload) {
@@ -142,7 +190,7 @@ function renderContextHeader() {
   }
 }
 
-function renderControls() {
+function renderControls(customStatusLabel = null) {
   const total = playbackState.sentences.length;
   const currentNum = total > 0 ? playbackState.currentIndex + 1 : 0;
   el.sentenceProgress.textContent = `${currentNum} / ${total}`;
@@ -155,7 +203,6 @@ function renderControls() {
   el.prevBtn.disabled = !avail.prev;
   el.nextBtn.disabled = !avail.next;
 
-  // Visually highlight the primary next action
   el.playBtn.classList.toggle('btn-primary', avail.play);
   el.resumeBtn.classList.toggle('btn-resume-ready', avail.resume);
 
@@ -167,9 +214,9 @@ function renderControls() {
     completed: 'Finished',
   };
 
-  el.statusBadge.textContent = badgeLabels[playbackState.status] || 'Ready';
+  el.statusBadge.textContent = customStatusLabel || badgeLabels[playbackState.status] || 'Ready';
   el.statusBadge.className = 'status-badge';
-  if (playbackState.status === 'playing') {
+  if (customStatusLabel || playbackState.status === 'playing') {
     el.statusBadge.classList.add('active');
   } else if (playbackState.status === 'paused' || playbackState.status === 'stopped') {
     el.statusBadge.classList.add('paused');
@@ -178,24 +225,39 @@ function renderControls() {
   }
 }
 
-function renderSentenceList(emptyMessage = null) {
+function renderSentenceList(emptyMessage = null, showOcrHint = false) {
   el.sentenceList.innerHTML = '';
 
   if (playbackState.sentences.length === 0) {
-    const empty = document.createElement('p');
+    const empty = document.createElement('div');
     empty.className = 'empty-state';
+
+    const msg = document.createElement('p');
+    msg.style.margin = '0';
     if (emptyMessage) {
-      empty.textContent = emptyMessage;
+      msg.textContent = emptyMessage;
     } else if (pageContent?.pageType === 'google-slides') {
       if (pageContent.hasCanvas && pageContent.svgTextCount === 0) {
-        empty.textContent =
-          'No selectable text DOM found on this slide (rendered on canvas without accessible text nodes).';
+        msg.textContent = settings.canvasOcrFallback
+          ? 'No readable text found on this slide.'
+          : 'No selectable text DOM found on this slide (rendered on canvas).';
       } else {
-        empty.textContent = 'No readable text found on the selected slide.';
+        msg.textContent = 'No readable text found on the selected slide.';
       }
     } else {
-      empty.textContent = 'No readable text found on this webpage.';
+      msg.textContent = 'No readable text found on this webpage.';
     }
+    empty.appendChild(msg);
+
+    if (showOcrHint) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-link empty-action';
+      btn.textContent = 'Enable visual slide text fallback in Settings';
+      btn.addEventListener('click', openSettingsPage);
+      empty.appendChild(btn);
+    }
+
     el.sentenceList.appendChild(empty);
     return;
   }
@@ -216,10 +278,10 @@ function renderSentenceList(emptyMessage = null) {
   activeItem?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-function renderAll(emptyMessage = null) {
+function renderAll(emptyMessage = null, showOcrHint = false) {
   renderContextHeader();
   renderControls();
-  renderSentenceList(emptyMessage);
+  renderSentenceList(emptyMessage, showOcrHint);
 }
 
 function cancelActiveSpeech() {
@@ -227,23 +289,38 @@ function cancelActiveSpeech() {
   return stopSpeech();
 }
 
-async function speakCurrentSentence(charOffset = 0) {
+function cancelPendingOcr() {
+  if (ocrAbortController) {
+    ocrAbortController.abort();
+    ocrAbortController = null;
+  }
+}
+
+async function speakCurrentSentence(resumeOffset = 0) {
   if (playbackState.sentences.length === 0) return;
   clearError();
 
   const token = ++playbackToken;
   const text = playbackState.sentences[playbackState.currentIndex];
-  lastWordCharIndex = charOffset;
+  const engine = getEffectiveVoiceEngine(settings);
+  lastWordCharIndex = engine === 'browser' ? resumeOffset : 0;
 
   renderControls();
   renderSentenceList();
 
   try {
     const result = await speakSentence(text, {
-      charOffset,
+      engine,
+      apiKey: settings.openaiApiKey,
+      resumeOffset,
       onWord(idx) {
         if (token === playbackToken) {
           lastWordCharIndex = idx;
+        }
+      },
+      onStatusChange(statusLabel) {
+        if (token === playbackToken && playbackState.status === 'playing') {
+          renderControls(statusLabel);
         }
       },
     });
@@ -274,8 +351,10 @@ async function handlePlay() {
 function handlePause() {
   if (playbackState.status !== 'playing') return;
   playbackToken += 1;
-  const stoppedChar = stopSpeech();
-  const resumeOffset = Math.max(lastWordCharIndex, stoppedChar);
+  const stoppedOffset = stopSpeech();
+  const engine = getEffectiveVoiceEngine(settings);
+  const resumeOffset =
+    engine === 'openai' ? stoppedOffset : Math.max(lastWordCharIndex, stoppedOffset);
   playbackState = pauseAt(playbackState, resumeOffset);
   renderControls();
 }
@@ -316,14 +395,52 @@ async function handleJumpToSentence(index) {
   await speakCurrentSentence(0);
 }
 
+async function tryCanvasOcrFallback(content, loadId) {
+  if (!settings.canvasOcrFallback || !hasOpenAiKey(settings)) return '';
+
+  cancelPendingOcr();
+  ocrAbortController = new AbortController();
+  const signal = ocrAbortController.signal;
+
+  renderContextHeader();
+  renderControls('Reading slide image…');
+  renderSentenceList('Extracting visible text from slide image…');
+
+  const cap = await sendBgMessage({ type: 'CAPTURE_VISIBLE_TAB', tabId: activeTab.id });
+  if (loadId !== activeLoadId || signal.aborted) return '';
+
+  if (!cap?.ok) {
+    if (cap?.needsPermission && cap.originPattern) {
+      pendingOriginPattern = cap.originPattern;
+      el.permissionNoticeText.textContent = `Allow SlideVoice to capture slide image on ${cap.originPattern}.`;
+      el.permissionNotice.classList.remove('hidden');
+    }
+    throw new Error(cap?.error || 'Could not capture slide image.');
+  }
+
+  const cropped = await cropDataUrlToStage(cap.dataUrl, content.stageRect, 1280);
+  if (loadId !== activeLoadId || signal.aborted) return '';
+
+  const cacheKey = `${content.url}|${content.slideId}|${content.slideIndex}`;
+  return extractSlideTextWithOcr({
+    imageDataUrl: cropped,
+    apiKey: settings.openaiApiKey,
+    cacheKey,
+    signal,
+  });
+}
+
 async function loadActiveContent({ forceReset = false } = {}) {
+  const loadId = ++activeLoadId;
   pendingOriginPattern = null;
   el.permissionNotice.classList.add('hidden');
 
   const tabRes = await sendBgMessage({ type: 'GET_ACTIVE_TAB' });
+  if (loadId !== activeLoadId) return;
   activeTab = tabRes?.tab || null;
 
   if (!activeTab || tabRes?.restricted) {
+    cancelPendingOcr();
     cancelActiveSpeech();
     pageContent = null;
     activeContentSignature = '';
@@ -340,34 +457,55 @@ async function loadActiveContent({ forceReset = false } = {}) {
 
   try {
     const content = await fetchTabContent(activeTab.id);
-    const nextSignature = buildContentSignature(content);
+    if (loadId !== activeLoadId) return;
 
+    const nextSignature = buildContentSignature(content);
     if (!forceReset && nextSignature === activeContentSignature) {
       pageContent = content;
       renderContextHeader();
       return;
     }
 
+    cancelPendingOcr();
     cancelActiveSpeech();
     lastWordCharIndex = 0;
     pageContent = content;
     activeContentSignature = nextSignature;
+    playbackState = createPlaybackState([]);
 
-    const rawText = content.pageType === 'google-slides' ? content.slideText : content.text;
+    let rawText = content.pageType === 'google-slides' ? content.slideText : content.text;
+
+    if (
+      content.pageType === 'google-slides' &&
+      !String(rawText || '').trim() &&
+      settings.canvasOcrFallback &&
+      hasOpenAiKey(settings)
+    ) {
+      rawText = await tryCanvasOcrFallback(content, loadId);
+      if (loadId !== activeLoadId) return;
+    }
+
     const sentences = splitIntoSentences(rawText);
     playbackState = createPlaybackState(sentences);
 
+    const canSuggestOcr =
+      content.pageType === 'google-slides' &&
+      sentences.length === 0 &&
+      !settings.canvasOcrFallback;
+
     clearError();
-    renderAll();
+    renderAll(null, canSuggestOcr);
   } catch (err) {
+    if (err?.name === 'AbortError' || loadId !== activeLoadId) return;
     cancelActiveSpeech();
-    pageContent = null;
     activeContentSignature = '';
+    if (!pageContent) {
+      el.modePill.textContent = pendingOriginPattern ? 'Permission Needed' : 'Unavailable';
+      el.modePill.className = 'mode-pill restricted';
+      el.contextCounter.textContent = '';
+      el.pageTitle.textContent = activeTab.title || activeTab.url || 'Webpage';
+    }
     playbackState = createPlaybackState([]);
-    el.modePill.textContent = pendingOriginPattern ? 'Permission Needed' : 'Unavailable';
-    el.modePill.className = 'mode-pill restricted';
-    el.contextCounter.textContent = '';
-    el.pageTitle.textContent = activeTab.title || activeTab.url || 'Webpage';
     renderControls();
     renderSentenceList(
       pendingOriginPattern
@@ -385,6 +523,8 @@ function bindEvents() {
     clearError();
     loadActiveContent({ forceReset: true });
   });
+
+  el.openSettingsBtn.addEventListener('click', openSettingsPage);
 
   el.grantPermissionBtn.addEventListener('click', async () => {
     if (!pendingOriginPattern) return;
@@ -420,10 +560,42 @@ function bindEvents() {
     }
   });
 
+  onSettingsChanged((nextSettings) => {
+    const prevEngine = getEffectiveVoiceEngine(settings);
+    const prevOcr = settings.canvasOcrFallback;
+    const prevKey = settings.openaiApiKey;
+    settings = nextSettings;
+
+    const nextEngine = getEffectiveVoiceEngine(nextSettings);
+    if (
+      (prevEngine !== nextEngine || prevKey !== nextSettings.openaiApiKey) &&
+      (playbackState.status === 'playing' || playbackState.status === 'paused')
+    ) {
+      cancelActiveSpeech();
+      lastWordCharIndex = 0;
+      playbackState = stopAtCurrentPosition(playbackState);
+      renderControls();
+    }
+
+    if (
+      pageContent?.pageType === 'google-slides' &&
+      playbackState.sentences.length === 0 &&
+      (prevOcr !== nextSettings.canvasOcrFallback || prevKey !== nextSettings.openaiApiKey)
+    ) {
+      loadActiveContent({ forceReset: true });
+    }
+  });
+
   window.addEventListener('pagehide', () => {
+    cancelPendingOcr();
     cancelActiveSpeech();
   });
 }
 
-bindEvents();
-loadActiveContent({ forceReset: true });
+async function init() {
+  settings = await loadSettings();
+  bindEvents();
+  await loadActiveContent({ forceReset: true });
+}
+
+init();

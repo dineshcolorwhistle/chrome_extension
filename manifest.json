@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "SlideVoice — Slide & Page Reader",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reads the selected Google Slide or webpage verbatim sentence by sentence with simple playback and navigation controls.",
   "permissions": [
     "sidePanel",
     "activeTab",
     "scripting",
+    "storage",
     "tabs",
     "tts"
   ],
@@ -14,6 +15,7 @@
     "https://docs.google.com/*"
   ],
   "optional_host_permissions": [
+    "https://api.openai.com/*",
     "https://*/*",
     "http://*/*"
   ],
@@ -27,6 +29,10 @@
   },
   "side_panel": {
     "default_path": "sidepanel/sidepanel.html"
+  },
+  "options_ui": {
+    "page": "settings/settings.html",
+    "open_in_tab": true
   },
   "background": {
     "service_worker": "background/service-worker.js",

@@ -5,7 +5,7 @@
  * - Notifies the Side Panel when the selected Google Slide or webpage text selection changes
  */
 (() => {
-  const BRIDGE_VERSION = 3;
+  const BRIDGE_VERSION = 4;
   if (window.__SLIDEVOICE_BRIDGE_VERSION__ === BRIDGE_VERSION) return;
   if (typeof window.__SLIDEVOICE_CLEANUP__ === 'function') {
     try {
@@ -546,6 +546,38 @@
     }
   }
 
+  function clampStageRect(stageEl, doc) {
+    if (!stageEl) return null;
+    const rect = stageEl.getBoundingClientRect();
+    let offsetX = 0;
+    let offsetY = 0;
+    if (doc !== document) {
+      const iframe = document.querySelector('.punch-present-iframe');
+      if (iframe) {
+        const ir = iframe.getBoundingClientRect();
+        offsetX = ir.left;
+        offsetY = ir.top;
+      }
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(0, Math.round(rect.left + offsetX));
+    const top = Math.max(0, Math.round(rect.top + offsetY));
+    const right = Math.min(vw, Math.round(rect.right + offsetX));
+    const bottom = Math.min(vh, Math.round(rect.bottom + offsetY));
+    const width = right - left;
+    const height = bottom - top;
+    if (width < 180 || height < 110) return null;
+    return {
+      x: left,
+      y: top,
+      width,
+      height,
+      viewportWidth: vw,
+      viewportHeight: vh,
+    };
+  }
+
   function extractGoogleSlideState() {
     const mode = detectSlidesMode();
     const { doc, candidates } = getActiveSlideDocumentAndStage();
@@ -554,6 +586,7 @@
     const selectedText = getSelectedTextIfInsideSlide(doc);
     const slideText = selectedText || extractGoogleSlideText(doc, candidates);
     const primaryStage = doc.querySelector('#canvas-container, #workspace-container') || candidates?.[0] || doc.body;
+    const stageRect = clampStageRect(candidates?.[0] || primaryStage, doc);
     const hasCanvas = Boolean(primaryStage?.querySelector?.('canvas'));
     const svgTextCount = primaryStage?.querySelectorAll?.('svg text')?.length || 0;
 
@@ -563,6 +596,7 @@
       hasSelection: Boolean(selectedText),
       hasCanvas,
       svgTextCount,
+      stageRect,
       title: document.title.replace(/\s*-\s*Google Slides\s*$/i, '').trim() || 'Google Slides',
       url: window.location.href,
       slideIndex: pos.slideIndex,

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings — SlideVoice</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <div class="page-wrap">
+    <header class="header">
+      <div class="brand">
+        <div class="badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>SlideVoice Settings</h1>
+          <p>Manage your default voice, optional OpenAI API credentials, and slide reading preferences.</p>
+        </div>
+      </div>
+      <span class="status-pill" id="activeEnginePill">Built-in Voice Active</span>
+    </header>
+
+    <div id="statusAlert" class="alert hidden" role="status"></div>
+
+    <!-- Section 1: Voice Engine -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Narrator Voice</h2>
+          <p class="sub">SlideVoice uses a single default voice for clean, distraction-free reading.</p>
+        </div>
+        <button id="testVoiceBtn" class="btn-secondary" type="button">▶ Test Voice</button>
+      </div>
+
+      <div class="radio-stack" role="radiogroup" aria-label="Narrator Voice Engine">
+        <label class="radio-card" id="browserCard">
+          <input type="radio" name="voiceEngine" value="browser" id="engineBrowserRadio" checked />
+          <div class="radio-body">
+            <div class="radio-title">
+              <span>Built-in Browser Voice</span>
+              <span class="tag tag-free">Free • Default</span>
+            </div>
+            <p class="radio-desc">Instant, offline playback using your browser's default voice. No API key required.</p>
+          </div>
+        </label>
+
+        <label class="radio-card" id="openaiCard">
+          <input type="radio" name="voiceEngine" value="openai" id="engineOpenAiRadio" />
+          <div class="radio-body">
+            <div class="radio-title">
+              <span>OpenAI Natural Voice (Coral)</span>
+              <span class="tag">BYOK</span>
+            </div>
+            <p class="radio-desc" id="openaiRadioDesc">
+              Uses a single natural OpenAI voice for clear sentence reading. Requires your OpenAI API key below.
+            </p>
+          </div>
+        </label>
+      </div>
+    </section>
+
+    <!-- Section 2: OpenAI API Credentials -->
+    <section class="card">
+      <div>
+        <h2>OpenAI API Key (Optional)</h2>
+        <p class="sub">Bring your own OpenAI API key if you want to use the OpenAI voice or visual slide text fallback.</p>
+      </div>
+
+      <div class="field-group">
+        <label for="openaiKeyInput">API Key</label>
+        <div class="input-row">
+          <input
+            id="openaiKeyInput"
+            type="password"
+            class="text-input"
+            placeholder="sk-..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="toggleKeyBtn" class="btn-secondary" type="button" aria-label="Show API key">Show</button>
+        </div>
+        <p class="field-help">
+          Stored locally in your current Chrome profile (<code>chrome.storage.local</code>) and sent only to
+          <code>api.openai.com</code>.
+        </p>
+      </div>
+
+      <div class="button-row">
+        <button id="saveKeyBtn" class="btn-primary" type="button">Save &amp; Verify Key</button>
+        <button id="removeKeyBtn" class="btn-danger-outline" type="button" disabled>Remove Key</button>
+      </div>
+    </section>
+
+    <!-- Section 3: Canvas / Image Slide Fallback -->
+    <section class="card">
+      <div>
+        <h2>Visual Slide Text Fallback</h2>
+        <p class="sub">Some Google Slides render text as graphics or canvas without selectable text nodes.</p>
+      </div>
+
+      <label class="toggle-row" id="canvasOcrRow">
+        <input type="checkbox" id="canvasOcrToggle" />
+        <div>
+          <strong>Read text from canvas/image slides using OpenAI</strong>
+          <p class="toggle-desc" id="canvasOcrDesc">
+            Only runs when normal slide text extraction finds no text. Sends a cropped image of the active slide to OpenAI to transcribe visible words verbatim.
+          </p>
+        </div>
+      </label>
+    </section>
+  </div>
+
+  <script type="module" src="settings.js"></script>
+</body>
+</html>
