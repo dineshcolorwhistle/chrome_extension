@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SlideVoice — Slide & Page Reader",
-  "version": "0.3.0",
-  "description": "Reads the selected Google Slide or webpage verbatim sentence by sentence with simple playback and navigation controls.",
+  "version": "0.4.0",
+  "description": "Reads the selected Google Slide or webpage verbatim sentence by sentence with Built-in Browser Voice or SlideVoice Backend (OpenAI + Fish Audio cloning).",
   "permissions": [
     "sidePanel",
     "activeTab",
@@ -12,10 +12,11 @@
     "tts"
   ],
   "host_permissions": [
-    "https://docs.google.com/*"
+    "https://docs.google.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "optional_host_permissions": [
-    "https://api.openai.com/*",
     "https://*/*",
     "http://*/*"
   ],

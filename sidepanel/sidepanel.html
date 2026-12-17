@@ -4,107 +4,133 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SlideVoice — Slide &amp; Page Reader</title>
+  <link rel="stylesheet" href="../settings/settings-shared.css" />
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Header -->
-    <header class="top-header">
-      <div class="brand">
-        <div class="brand-badge" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-          </svg>
+    <!-- Reader View -->
+    <div id="readerView" class="view-panel">
+      <!-- Top Header -->
+      <header class="top-header">
+        <div class="brand">
+          <div class="brand-badge" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </div>
+          <div>
+            <h1>SlideVoice</h1>
+            <p class="subtitle">Sentence-by-Sentence Reader</p>
+          </div>
         </div>
+        <div class="header-actions">
+          <button id="refreshTabBtn" class="icon-btn" type="button" title="Refresh slide or page content" aria-label="Refresh content">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </button>
+          <button id="openSettingsBtn" class="icon-btn" type="button" title="Settings" aria-label="Open Settings">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Active Context Banner -->
+      <section class="context-banner">
+        <div class="context-top">
+          <span class="mode-pill" id="modePill">Detecting…</span>
+          <span class="context-counter" id="contextCounter"></span>
+        </div>
+        <div class="page-title" id="pageTitle">Checking active tab…</div>
+      </section>
+
+      <!-- Optional Site Permission Banner -->
+      <section class="notice-banner hidden" id="permissionNotice">
         <div>
-          <h1>SlideVoice</h1>
-          <p class="subtitle">Sentence-by-Sentence Reader</p>
+          <strong>Site access required</strong>
+          <p id="permissionNoticeText">Allow SlideVoice to read text on this website.</p>
         </div>
-      </div>
-      <div class="header-actions">
-        <button id="refreshTabBtn" class="icon-btn" type="button" title="Refresh slide or page content" aria-label="Refresh content">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="23 4 23 10 17 10"></polyline>
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-          </svg>
-        </button>
-        <button id="openSettingsBtn" class="icon-btn" type="button" title="Settings" aria-label="Open Settings">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
-      </div>
-    </header>
+        <button id="grantPermissionBtn" class="btn-link" type="button">Allow</button>
+      </section>
 
-    <!-- Active Context Banner -->
-    <section class="context-banner">
-      <div class="context-top">
-        <span class="mode-pill" id="modePill">Detecting…</span>
-        <span class="context-counter" id="contextCounter"></span>
-      </div>
-      <div class="page-title" id="pageTitle">Checking active tab…</div>
-    </section>
+      <!-- Error Alert -->
+      <section class="error-banner hidden" id="errorBanner" role="alert">
+        <span id="errorText"></span>
+        <button id="dismissErrorBtn" class="icon-close" type="button" aria-label="Dismiss error">✕</button>
+      </section>
 
-    <!-- Optional Site Permission Banner -->
-    <section class="notice-banner hidden" id="permissionNotice">
-      <div>
-        <strong>Site access required</strong>
-        <p id="permissionNoticeText">Allow SlideVoice to read text on this website.</p>
-      </div>
-      <button id="grantPermissionBtn" class="btn-link" type="button">Allow</button>
-    </section>
+      <!-- Playback & Sentence Navigation Controls -->
+      <section class="card controls-card">
+        <div class="status-row">
+          <div class="status-left">
+            <span class="status-badge" id="statusBadge">Ready</span>
+            <button id="activeVoiceBtn" class="voice-chip" type="button" title="Change voice mode in Settings">
+              Built-in Voice
+            </button>
+          </div>
+          <span class="sentence-progress" id="sentenceProgress">0 / 0</span>
+        </div>
 
-    <!-- Error Alert -->
-    <section class="error-banner hidden" id="errorBanner" role="alert">
-      <span id="errorText"></span>
-      <button id="dismissErrorBtn" class="icon-close" type="button" aria-label="Dismiss error">✕</button>
-    </section>
+        <div class="playback-grid" role="group" aria-label="Playback controls">
+          <button id="playBtn" class="btn-control btn-primary" type="button" disabled>
+            <span class="btn-icon" aria-hidden="true">▶</span>
+            <span>Play</span>
+          </button>
+          <button id="pauseBtn" class="btn-control" type="button" disabled>
+            <span class="btn-icon" aria-hidden="true">⏸</span>
+            <span>Pause</span>
+          </button>
+          <button id="resumeBtn" class="btn-control" type="button" disabled>
+            <span class="btn-icon" aria-hidden="true">▶</span>
+            <span>Resume</span>
+          </button>
+          <button id="stopBtn" class="btn-control btn-danger" type="button" disabled>
+            <span class="btn-icon" aria-hidden="true">⏹</span>
+            <span>Stop</span>
+          </button>
+        </div>
 
-    <!-- Playback & Sentence Navigation Controls -->
-    <section class="card controls-card">
-      <div class="status-row">
-        <span class="status-badge" id="statusBadge">Ready</span>
-        <span class="sentence-progress" id="sentenceProgress">0 / 0</span>
-      </div>
+        <div class="nav-grid" role="group" aria-label="Sentence navigation">
+          <button id="prevBtn" class="btn-nav" type="button" disabled>⏮ Previous</button>
+          <button id="nextBtn" class="btn-nav" type="button" disabled>Next ⏭</button>
+        </div>
+      </section>
 
-      <div class="playback-grid" role="group" aria-label="Playback controls">
-        <button id="playBtn" class="btn-control btn-primary" type="button" disabled>
-          <span class="btn-icon" aria-hidden="true">▶</span>
-          <span>Play</span>
-        </button>
-        <button id="pauseBtn" class="btn-control" type="button" disabled>
-          <span class="btn-icon" aria-hidden="true">⏸</span>
-          <span>Pause</span>
-        </button>
-        <button id="resumeBtn" class="btn-control" type="button" disabled>
-          <span class="btn-icon" aria-hidden="true">▶</span>
-          <span>Resume</span>
-        </button>
-        <button id="stopBtn" class="btn-control btn-danger" type="button" disabled>
-          <span class="btn-icon" aria-hidden="true">⏹</span>
-          <span>Stop</span>
-        </button>
-      </div>
+      <!-- Extracted Verbatim Content -->
+      <section class="card content-card">
+        <div class="content-header">
+          <h2 id="contentHeading">Slide Content</h2>
+          <span class="content-hint">Stops at every sentence</span>
+        </div>
+        <div class="sentence-list" id="sentenceList" aria-live="polite">
+          <p class="empty-state">Loading content…</p>
+        </div>
+      </section>
+    </div>
 
-      <div class="nav-grid" role="group" aria-label="Sentence navigation">
-        <button id="prevBtn" class="btn-nav" type="button" disabled>⏮ Previous</button>
-        <button id="nextBtn" class="btn-nav" type="button" disabled>Next ⏭</button>
-      </div>
-    </section>
-
-    <!-- Extracted Verbatim Content -->
-    <section class="card content-card">
-      <div class="content-header">
-        <h2 id="contentHeading">Slide Content</h2>
-        <span class="content-hint">Stops at every sentence</span>
-      </div>
-      <div class="sentence-list" id="sentenceList" aria-live="polite">
-        <p class="empty-state">Loading content…</p>
-      </div>
-    </section>
+    <!-- In-Panel Settings View -->
+    <div id="settingsView" class="view-panel hidden" aria-label="SlideVoice Settings">
+      <header class="settings-topbar">
+        <div class="settings-topbar-left">
+          <button id="backToReaderBtn" class="back-btn" type="button" aria-label="Back to reader">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span>Back</span>
+          </button>
+          <h1 class="settings-title">Settings</h1>
+        </div>
+        <span class="settings-mode-pill" id="settingsModePill">Built-in</span>
+      </header>
+      <div id="settingsMount" class="settings-scroll"></div>
+    </div>
   </div>
 
   <script type="module" src="sidepanel.js"></script>

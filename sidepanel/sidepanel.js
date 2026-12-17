@@ -1,10 +1,12 @@
 /**
  * SlideVoice Side Panel Controller
  * Orchestrates verbatim extraction of the active Google Slide or webpage,
- * optional BYOK OpenAI TTS / Canvas OCR fallback, sentence-by-sentence navigation,
- * and position-preserving Play/Pause/Resume/Stop controls.
+ * 2-Mode Hybrid TTS (Built-in Browser Voice vs. SlideVoice Backend with OpenAI & Fish Audio),
+ * Canvas OCR fallback via Backend, sentence-by-sentence navigation, and Next-sentence prefetching.
  */
+import { fetchVoices } from '../lib/backend-client.js';
 import { cropDataUrlToStage, extractSlideTextWithOcr } from '../lib/ocr-client.js';
+import { mountSettingsView } from '../lib/settings-view.js';
 import {
   beginPlay,
   completeCurrentSentence,
@@ -21,13 +23,19 @@ import { splitIntoSentences } from '../lib/sentence-utils.js';
 import {
   DEFAULT_SETTINGS,
   getEffectiveVoiceEngine,
-  hasOpenAiKey,
+  isBackendMode,
   loadSettings,
   onSettingsChanged,
 } from '../lib/storage.js';
-import { speakSentence, stopSpeech } from '../lib/tts-client.js';
+import { prefetchBackendSentence, speakSentence, stopSpeech } from '../lib/tts-client.js';
 
 const el = {
+  readerView: document.getElementById('readerView'),
+  settingsView: document.getElementById('settingsView'),
+  backToReaderBtn: document.getElementById('backToReaderBtn'),
+  settingsModePill: document.getElementById('settingsModePill'),
+  settingsMount: document.getElementById('settingsMount'),
+
   refreshTabBtn: document.getElementById('refreshTabBtn'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   modePill: document.getElementById('modePill'),
@@ -43,6 +51,7 @@ const el = {
   dismissErrorBtn: document.getElementById('dismissErrorBtn'),
 
   statusBadge: document.getElementById('statusBadge'),
+  activeVoiceBtn: document.getElementById('activeVoiceBtn'),
   sentenceProgress: document.getElementById('sentenceProgress'),
   playBtn: document.getElementById('playBtn'),
   pauseBtn: document.getElementById('pauseBtn'),
@@ -56,6 +65,7 @@ const el = {
 };
 
 let settings = { ...DEFAULT_SETTINGS };
+let voiceDisplayNames = new Map();
 let activeTab = null;
 let pageContent = null;
 let pendingOriginPattern = null;
@@ -67,6 +77,8 @@ let lastWordCharIndex = 0;
 
 let activeLoadId = 0;
 let ocrAbortController = null;
+let settingsController = null;
+let settingsMountPromise = null;
 
 function showError(message) {
   el.errorText.textContent = message;
@@ -78,38 +90,88 @@ function clearError() {
   el.errorText.textContent = '';
 }
 
-async function openSettingsPage() {
-  const settingsUrl = chrome.runtime.getURL('settings/settings.html');
-  try {
-    if (chrome?.tabs?.query) {
-      const existing = await chrome.tabs.query({ url: settingsUrl });
-      if (existing?.length) {
-        const target = existing[0];
-        await chrome.tabs.update(target.id, { active: true });
-        if (target.windowId) {
-          await chrome.windows?.update?.(target.windowId, { focused: true }).catch(() => {});
-        }
-        return;
-      }
-    }
-    if (chrome?.tabs?.create) {
-      await chrome.tabs.create({ url: settingsUrl });
-      return;
-    }
-    if (chrome?.runtime?.openOptionsPage) {
-      await chrome.runtime.openOptionsPage();
-    }
-  } catch (err) {
-    if (chrome?.runtime?.openOptionsPage) {
-      try {
-        await chrome.runtime.openOptionsPage();
-        return;
-      } catch {
-        // Ignore fallback failure
-      }
-    }
-    showError(err?.message || 'Could not open Settings tab.');
+function formatFallbackVoiceName(voiceId) {
+  const id = String(voiceId || '').trim();
+  if (id.startsWith('openai:')) {
+    const raw = id.split(':')[1] || 'Coral';
+    return `${raw.charAt(0).toUpperCase()}${raw.slice(1)} (Backend)`;
   }
+  if (id.startsWith('kokoro:')) {
+    return 'Kokoro Voice';
+  }
+  return id.startsWith('vc_') ? 'Cloned Voice' : id || 'Backend Voice';
+}
+
+function renderActiveVoiceChip() {
+  const engine = getEffectiveVoiceEngine(settings);
+  if (engine === 'backend') {
+    const label = voiceDisplayNames.get(settings.selectedVoiceId) || formatFallbackVoiceName(settings.selectedVoiceId);
+    el.activeVoiceBtn.textContent = label;
+    el.activeVoiceBtn.className = 'voice-chip backend';
+  } else {
+    el.activeVoiceBtn.textContent = 'Built-in Voice';
+    el.activeVoiceBtn.className = 'voice-chip';
+  }
+}
+
+async function refreshBackendVoiceNames() {
+  if (!isBackendMode(settings)) {
+    renderActiveVoiceChip();
+    return;
+  }
+  try {
+    const voices = await fetchVoices(settings.backendUrl, settings.authToken);
+    const map = new Map();
+    for (const v of voices) {
+      if (v?.id && v?.name) {
+        map.set(v.id, v.isCloned ? `${v.name} (Cloned)` : v.name);
+      }
+    }
+    voiceDisplayNames = map;
+  } catch {
+    // Keep fallback name formatting when backend is unreachable or offline
+  }
+  renderActiveVoiceChip();
+}
+
+function updateSettingsModePill({ engine, voiceLabel }) {
+  if (engine === 'backend') {
+    el.settingsModePill.textContent = voiceLabel || 'Backend';
+    el.settingsModePill.className = 'settings-mode-pill backend';
+  } else {
+    el.settingsModePill.textContent = 'Built-in Voice';
+    el.settingsModePill.className = 'settings-mode-pill';
+  }
+}
+
+async function openSettingsView() {
+  el.readerView.classList.add('hidden');
+  el.settingsView.classList.remove('hidden');
+  el.backToReaderBtn.focus();
+
+  if (!settingsController) {
+    if (!settingsMountPromise) {
+      settingsMountPromise = mountSettingsView(el.settingsMount, {
+        isSidePanel: true,
+        onStatusUpdate: updateSettingsModePill,
+      }).then((ctrl) => {
+        settingsController = ctrl;
+        return ctrl;
+      });
+    }
+    await settingsMountPromise;
+  } else {
+    await settingsController.refresh();
+  }
+}
+
+function closeSettingsView() {
+  if (el.settingsView.classList.contains('hidden')) return;
+  settingsController?.stopPendingMedia();
+  el.settingsView.classList.add('hidden');
+  el.readerView.classList.remove('hidden');
+  renderActiveVoiceChip();
+  el.openSettingsBtn.focus();
 }
 
 async function sendBgMessage(payload) {
@@ -253,8 +315,8 @@ function renderSentenceList(emptyMessage = null, showOcrHint = false) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn-link empty-action';
-      btn.textContent = 'Enable visual slide text fallback in Settings';
-      btn.addEventListener('click', openSettingsPage);
+      btn.textContent = 'Enable SlideVoice Backend + visual slide fallback in Settings';
+      btn.addEventListener('click', openSettingsView);
       empty.appendChild(btn);
     }
 
@@ -280,6 +342,7 @@ function renderSentenceList(emptyMessage = null, showOcrHint = false) {
 
 function renderAll(emptyMessage = null, showOcrHint = false) {
   renderContextHeader();
+  renderActiveVoiceChip();
   renderControls();
   renderSentenceList(emptyMessage, showOcrHint);
 }
@@ -308,10 +371,23 @@ async function speakCurrentSentence(resumeOffset = 0) {
   renderControls();
   renderSentenceList();
 
+  // Warm up the next sentence in background when in Backend mode so Next feels instant
+  if (engine === 'backend' && playbackState.currentIndex + 1 < playbackState.sentences.length) {
+    prefetchBackendSentence(playbackState.sentences[playbackState.currentIndex + 1], {
+      backendUrl: settings.backendUrl,
+      authToken: settings.authToken,
+      voiceId: settings.selectedVoiceId,
+      speed: settings.playbackSpeed,
+    });
+  }
+
   try {
     const result = await speakSentence(text, {
       engine,
-      apiKey: settings.openaiApiKey,
+      backendUrl: settings.backendUrl,
+      authToken: settings.authToken,
+      voiceId: settings.selectedVoiceId,
+      speed: settings.playbackSpeed,
       resumeOffset,
       onWord(idx) {
         if (token === playbackToken) {
@@ -354,7 +430,7 @@ function handlePause() {
   const stoppedOffset = stopSpeech();
   const engine = getEffectiveVoiceEngine(settings);
   const resumeOffset =
-    engine === 'openai' ? stoppedOffset : Math.max(lastWordCharIndex, stoppedOffset);
+    engine === 'backend' ? stoppedOffset : Math.max(lastWordCharIndex, stoppedOffset);
   playbackState = pauseAt(playbackState, resumeOffset);
   renderControls();
 }
@@ -396,7 +472,7 @@ async function handleJumpToSentence(index) {
 }
 
 async function tryCanvasOcrFallback(content, loadId) {
-  if (!settings.canvasOcrFallback || !hasOpenAiKey(settings)) return '';
+  if (!settings.canvasOcrFallback || !isBackendMode(settings)) return '';
 
   cancelPendingOcr();
   ocrAbortController = new AbortController();
@@ -404,7 +480,7 @@ async function tryCanvasOcrFallback(content, loadId) {
 
   renderContextHeader();
   renderControls('Reading slide image…');
-  renderSentenceList('Extracting visible text from slide image…');
+  renderSentenceList('Extracting visible text from slide image via backend…');
 
   const cap = await sendBgMessage({ type: 'CAPTURE_VISIBLE_TAB', tabId: activeTab.id });
   if (loadId !== activeLoadId || signal.aborted) return '';
@@ -424,7 +500,9 @@ async function tryCanvasOcrFallback(content, loadId) {
   const cacheKey = `${content.url}|${content.slideId}|${content.slideIndex}`;
   return extractSlideTextWithOcr({
     imageDataUrl: cropped,
-    apiKey: settings.openaiApiKey,
+    backendUrl: settings.backendUrl,
+    authToken: settings.authToken,
+    slideMeta: content,
     cacheKey,
     signal,
   });
@@ -479,7 +557,7 @@ async function loadActiveContent({ forceReset = false } = {}) {
       content.pageType === 'google-slides' &&
       !String(rawText || '').trim() &&
       settings.canvasOcrFallback &&
-      hasOpenAiKey(settings)
+      isBackendMode(settings)
     ) {
       rawText = await tryCanvasOcrFallback(content, loadId);
       if (loadId !== activeLoadId) return;
@@ -491,7 +569,7 @@ async function loadActiveContent({ forceReset = false } = {}) {
     const canSuggestOcr =
       content.pageType === 'google-slides' &&
       sentences.length === 0 &&
-      !settings.canvasOcrFallback;
+      !(settings.canvasOcrFallback && isBackendMode(settings));
 
     clearError();
     renderAll(null, canSuggestOcr);
@@ -524,7 +602,15 @@ function bindEvents() {
     loadActiveContent({ forceReset: true });
   });
 
-  el.openSettingsBtn.addEventListener('click', openSettingsPage);
+  el.openSettingsBtn.addEventListener('click', openSettingsView);
+  el.activeVoiceBtn.addEventListener('click', openSettingsView);
+  el.backToReaderBtn.addEventListener('click', closeSettingsView);
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !el.settingsView.classList.contains('hidden')) {
+      closeSettingsView();
+    }
+  });
 
   el.grantPermissionBtn.addEventListener('click', async () => {
     if (!pendingOriginPattern) return;
@@ -563,30 +649,41 @@ function bindEvents() {
   onSettingsChanged((nextSettings) => {
     const prevEngine = getEffectiveVoiceEngine(settings);
     const prevOcr = settings.canvasOcrFallback;
-    const prevKey = settings.openaiApiKey;
-    settings = nextSettings;
+    const prevUrl = settings.backendUrl;
+    const prevVoice = settings.selectedVoiceId;
+    const prevSpeed = settings.playbackSpeed;
+    const prevToken = settings.authToken;
 
+    settings = nextSettings;
     const nextEngine = getEffectiveVoiceEngine(nextSettings);
-    if (
-      (prevEngine !== nextEngine || prevKey !== nextSettings.openaiApiKey) &&
-      (playbackState.status === 'playing' || playbackState.status === 'paused')
-    ) {
+
+    const speechConfigChanged =
+      prevEngine !== nextEngine ||
+      prevUrl !== nextSettings.backendUrl ||
+      prevVoice !== nextSettings.selectedVoiceId ||
+      prevSpeed !== nextSettings.playbackSpeed ||
+      prevToken !== nextSettings.authToken;
+
+    if (speechConfigChanged && (playbackState.status === 'playing' || playbackState.status === 'paused')) {
       cancelActiveSpeech();
       lastWordCharIndex = 0;
       playbackState = stopAtCurrentPosition(playbackState);
       renderControls();
     }
 
+    refreshBackendVoiceNames();
+
     if (
       pageContent?.pageType === 'google-slides' &&
       playbackState.sentences.length === 0 &&
-      (prevOcr !== nextSettings.canvasOcrFallback || prevKey !== nextSettings.openaiApiKey)
+      (prevOcr !== nextSettings.canvasOcrFallback || prevEngine !== nextEngine || prevUrl !== nextSettings.backendUrl)
     ) {
       loadActiveContent({ forceReset: true });
     }
   });
 
   window.addEventListener('pagehide', () => {
+    settingsController?.stopPendingMedia();
     cancelPendingOcr();
     cancelActiveSpeech();
   });
@@ -594,7 +691,9 @@ function bindEvents() {
 
 async function init() {
   settings = await loadSettings();
+  renderActiveVoiceChip();
   bindEvents();
+  refreshBackendVoiceNames();
   await loadActiveContent({ forceReset: true });
 }
 
