@@ -305,16 +305,45 @@
   background: var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: 9px;
-  padding: 8px 10px;
+  padding: 10px 11px;
   font-size: 11.5px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 8px;
 }
 
-.sv-sample-guide span {
+.sv-sample-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sv-sample-guide-head .sv-tag {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.sv-sample-script {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sv-sample-script p {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.48;
+}
+
+.sv-sample-tip {
+  margin: 0;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
   color: var(--text-muted);
-  font-style: italic;
+  font-size: 11px;
   line-height: 1.38;
 }
 
